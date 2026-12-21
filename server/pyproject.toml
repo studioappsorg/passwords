@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "studioapps-passwords"
-version = "0.1.0"
+version = "0.1.1"
 description = "Passwords for a business, in StudioHub: Vaultwarden, signed in with StudioHub, used with the Bitwarden apps"
 readme = "README.md"
 license = "MIT"

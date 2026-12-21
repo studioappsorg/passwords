@@ -205,6 +205,13 @@ def test_the_hubs_calls(client: TestClient, settings: Settings, monkeypatch: pyt
     client.put(f"/_studio/accounts/{ACCOUNT}/users/{BEN['id']}", json=person, headers=signed())
     me = client.get(f"{BASE}/api/v1/me", headers=as_({**BEN, "email": "ben@bakery.example"})).json()
     assert me["email"] == "ben@bakery.example" and me["vault"]["email"] == "ben@acme.example"
+    # What the hub asks every app: no local sign-ins to bring into StudioHub, no settings kept.
+    assert client.get(f"/_studio/accounts/{ACCOUNT}/local-users", headers=signed()).json() == {"data": []}
+    assert client.delete(f"/_studio/accounts/{ACCOUNT}/local-users/x", headers=signed()).status_code == 204
+    assert client.get(f"/_studio/accounts/{ACCOUNT}/settings", headers=signed()).status_code == 200
+    assert client.put(f"/_studio/accounts/{ACCOUNT}/settings", json={"version": 1, "settings": {}},
+                      headers=signed()).status_code == 200  # fmt: skip
+    assert client.get(f"/_studio/accounts/{ACCOUNT}/local-users").status_code == 401
     stats = client.get(f"/_studio/accounts/{ACCOUNT}/stats", headers=signed()).json()
     assert stats == {"stats": {"vaults": 0}}
     assert client.get(f"/_studio/accounts/{ACCOUNT}/stats").status_code == 401

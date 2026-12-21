@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (21 Dec 2026)
+
+- **Answers StudioHub's set-up calls.** Installed, StudioHub asks every app for people who signed
+  in to it directly (to bring them into StudioHub) and for the business settings it keeps. Passwords
+  has neither, and now says so; before, it answered "not found", and StudioHub kept asking.
+
 ## 0.1.0 (21 Dec 2026)
 
 First release: Passwords as its own StudioHub app (docs/Passwords-Design.md), taking over from

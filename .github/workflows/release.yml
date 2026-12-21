@@ -1,0 +1,119 @@
+# Publishes a release, started from Actions → Release → Run workflow (on main, with the version;
+# the release makes the tag) or by pushing a version tag (e.g. git tag -a v0.7.0 && git push origin v0.7.0):
+#   1. runs all the checks (ci.yml);
+#   2. builds the image for Intel/AMD and ARM servers and pushes it to GHCR,
+#      tagged 0.7.0, 0.7, latest (and from 1.0 on, the major version too, e.g. 1);
+#      a pre-release tag like v1.0.0-rc.1 gets only its own version tag, never latest;
+#   3. creates a GitHub release. Passwords is installed from StudioHub's app catalog.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, as in server/pyproject.toml (e.g. 1.2.3)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # v1.2.3: the pushed tag, or "v" + the version typed into Run workflow.
+  TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+  IMAGE: ghcr.io/${{ github.repository_owner }}/passwords
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The version is the one in the code, and not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${TAG#v}
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::'$version' isn't a version like 1.2.3 or 1.2.3-rc.1"; exit 1
+          fi
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF != refs/heads/main ]]; then
+            echo "::error::Run it on main (Use workflow from: main), not ${GITHUB_REF#refs/heads/}"; exit 1
+          fi
+          code=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/pyproject.toml)
+          if [[ $code != "$version" ]]; then
+            echo "::error::server/pyproject.toml says $code, not $version. Set the version first."; exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$TAG is already released"; exit 1
+          fi
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]] && git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::The tag $TAG already exists; push it again, or delete it first"; exit 1
+          fi
+
+  checks:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=semver,pattern={{major}},value=${{ env.TAG }},enable=${{ !startsWith(env.TAG, 'v0.') }}
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${TAG#v}
+          prerelease=""
+          case $version in *-*) prerelease="--prerelease" ;; esac  # e.g. 1.0.0-rc.1
+          {
+            echo "Install or update it from StudioHub's app catalog."
+            echo
+            echo "Image: \`${IMAGE}:${version}\`"
+          } > notes.md
+          # --target: from Run workflow the tag doesn't exist yet, so it's made on this commit.
+          gh release create "$TAG" --target "$GITHUB_SHA" \
+            --title "Passwords ${version}" --notes-file notes.md $prerelease

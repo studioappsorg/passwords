@@ -259,6 +259,29 @@ def studio_router(settings: Settings, keys: HubKeys) -> APIRouter:
         _later(settings, name, changed)
         return {"users": len(keep)}
 
+    @router.get("/accounts/{name}/local-users", dependencies=signed)
+    def local_users(name: str) -> dict[str, Any]:
+        """People who signed in to the app itself, to bring into StudioHub: never any here (only
+        StudioHub signs people in to Passwords)."""
+        checked(name)
+        return {"data": []}
+
+    @router.delete("/accounts/{name}/local-users/{local_id}", status_code=204, dependencies=signed)
+    def delete_local(name: str, local_id: str) -> Response:
+        checked(name)
+        return Response(status_code=204)
+
+    @router.get("/accounts/{name}/settings", dependencies=signed)
+    def get_shared_settings(name: str) -> dict[str, Any]:
+        """The business settings it keeps: none (its vault mail goes out through StudioHub)."""
+        checked(name)
+        return {"version": 0, "settings": {}}
+
+    @router.put("/accounts/{name}/settings", dependencies=signed)
+    def put_shared_settings(name: str) -> dict[str, Any]:
+        checked(name)
+        return {"version": 0, "settings": {}}
+
     @router.get("/accounts/{name}/stats", dependencies=signed)
     def stats(name: str) -> dict[str, Any]:
         with account(checked(name)):
